@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-sec-review"
+version = "0.1.0"
+description = "检测 AI 生成代码中的安全漏洞与幻觉依赖"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+keywords = ["ai", "security", "code-review", "static-analysis", "hallucination", "chinese"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+dependencies = [
+    "click>=8.0",
+    "rich>=13.0",
+    "httpx>=0.24",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+]
+
+[project.scripts]
+ai-sec-review = "ai_sec_review.cli:main"
+
+[project.urls]
+Repository = "https://github.com/chen-longyi/ai-sec-review"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ai_sec_review*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

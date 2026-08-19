@@ -1,0 +1,32 @@
+# AI-SecReview 配置文件
+# 放在项目根目录，运行 ai-sec-review 时自动读取。
+
+# 最低信任分数（0-100），低于此分数判为不通过
+min_score: 70
+
+# 严格模式：只要存在 critical 级别问题就判为不通过，无视分数
+strict_mode: false
+
+# 各分析器的开关与权重（权重越高，对最终分数影响越大）
+checks:
+  security:
+    enabled: true
+    weight: 2.0        # Web 安全：SQL注入/命令注入/硬编码密钥等
+
+  hallucinations:
+    enabled: true
+    weight: 2.5        # 幻觉检测：假导入/假函数/中文拼音模块/云SDK假方法
+
+  memory_safety:
+    enabled: true
+    weight: 3.0        # C/C++ 内存安全：缓冲区溢出/格式字符串/UAF等
+
+  ai_deep_scan:
+    enabled: true
+    weight: 1.5        # LLM 深扫（需配置 API key，否则自动跳过）
+
+# 需要忽略的文件/目录（glob 模式）
+ignore:
+  - "tests/*"
+  - "*/__pycache__/*"
+  - "*.min.js"

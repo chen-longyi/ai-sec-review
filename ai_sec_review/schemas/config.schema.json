@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "AI-SecReview Configuration",
+  "properties": {
+    "min_score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 70
+    },
+    "strict_mode": {
+      "type": "boolean",
+      "default": false
+    },
+    "checks": {
+      "type": "object",
+      "properties": {
+        "security": { "$ref": "#/definitions/check_config" },
+        "hallucinations": { "$ref": "#/definitions/check_config" },
+        "memory_safety": { "$ref": "#/definitions/check_config" },
+        "ai_deep_scan": { "$ref": "#/definitions/check_config" }
+      },
+      "additionalProperties": false
+    },
+    "ignore": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "check_config": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "weight": { "type": "number", "default": 1.0 }
+      },
+      "additionalProperties": false
+    }
+  }
+}
