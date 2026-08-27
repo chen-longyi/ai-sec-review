@@ -56,7 +56,19 @@ STDLIB_MODULES = {
     "types", "typing", "unicodedata", "unittest", "urllib", "uu",
     "uuid", "venv", "warnings", "wave", "weakref", "webbrowser",
     "winreg", "winsound", "wsgiref", "xdrlib", "xml", "xmlrpc",
-    "zipapp", "zipfile", "zipimport", "zlib", "_thread",
+    "zipapp", "zipfile", "zipimport", "zlib", "_thread", "__future__",
+    "_typeshed", "_collections_abc", "tomllib", "zoneinfo",
+}
+
+# Python 2 stdlib modules that still appear in py2/py3 compat shims
+# (``try: import cStringIO / except ImportError: ...``). Real standard-library
+# names, just removed in Python 3 - not AI hallucinations.
+PY2_STDLIB_MODULES = {
+    "cStringIO", "StringIO", "BaseHTTPServer", "SimpleHTTPServer",
+    "SocketServer", "ConfigParser", "Cookie", "cookielib", "urlparse",
+    "urllib2", "httplib", "xmlrpclib", "HTMLParser", "htmlentitydefs",
+    "__builtin__", "commands", "Queue", "UserDict", "UserList", "UserString",
+    "reload", "cmp", "long", "unicode", "xrange", "basestring",
 }
 
 # Popular third-party packages
@@ -73,6 +85,9 @@ POPULAR_PACKAGES = {
     "dotenv", "loguru", "pymysql", "psycopg2", "asyncpg", "aiosqlite",
     "cryptography", "bcrypt", "passlib", "jwt", "streamlit", "gradio",
     "chainlit", "beautifulsoup", "lxml", "pydantic_settings",
+    # Import names whose PyPI distribution name differs (the lookup would 404
+    # on these real packages): OpenSSL -> pyOpenSSL.
+    "OpenSSL",
 }
 
 # Real Chinese cloud vendor SDK modules. The hallucination checker treats
@@ -206,6 +221,10 @@ class HallucinationAnalyzer(BaseAnalyzer):
                     name = alias.asname or alias.name
                     imports[name] = alias.name
             elif isinstance(node, ast.ImportFrom):
+                # Relative imports (`from . import X`) resolve inside the current
+                # package and can never be an external/hallucinated dependency.
+                if node.level > 0:
+                    continue
                 module = node.module or ""
                 for alias in node.names:
                     name = alias.asname or alias.name
@@ -222,6 +241,8 @@ class HallucinationAnalyzer(BaseAnalyzer):
 
             # Check if it's a known module
             if base_module in STDLIB_MODULES:
+                continue
+            if base_module in PY2_STDLIB_MODULES:
                 continue
             if base_module in POPULAR_PACKAGES:
                 continue
@@ -259,23 +280,6 @@ class HallucinationAnalyzer(BaseAnalyzer):
                 ))
                 continue
 
-            # Typosquatting: name is within edit distance 1 of a real package
-            # (numpys/numpy, requets/requests, request/requests...). Either the
-            # AI typo'd the name or an attacker registered the lookalike.
-            squatted = self._find_typosquat(base_module)
-            if squatted:
-                issues.append(Issue(
-                    severity="critical",
-                    category="hallucination",
-                    message=f"Import '{full_name}' is a typosquat of real package '{squatted}' - likely AI hallucination",
-                    suggestion=(
-                        f"Did you mean '{squatted}'? Never `pip install` '{base_module}' "
-                        f"without verifying it: attackers register lookalike names. "
-                        f"{self.SLOP_SQUATTING_HINT}"
-                    )
-                ))
-                continue
-
             for pattern in suspicious_patterns:
                 if re.search(pattern, base_module.lower()):
                     issues.append(Issue(
@@ -287,8 +291,10 @@ class HallucinationAnalyzer(BaseAnalyzer):
                     break
 
             # Unknown package: verify against live PyPI (slopsquatting defense).
-            # Online verdicts are precise (exists? how old?); on failure the
-            # generic offline warning below is the fallback.
+            # Online verdicts are authoritative (exists? how old?). The offline
+            # heuristics below (typosquat + generic warning) only run when there
+            # is no network at all - a transient network *failure* must not
+            # invent a finding and turn real deps into false positives.
             else:
                 online = None
                 if self._verifier is not None:
@@ -300,6 +306,27 @@ class HallucinationAnalyzer(BaseAnalyzer):
                     issues.append(Issue(
                         severity=severity, category="hallucination",
                         message=message, suggestion=suggestion,
+                    ))
+                    continue
+
+                # online is None: two very different cases.
+                if self._verifier is not None:
+                    # Network failed -> conservative skip (no finding).
+                    continue
+
+                # --- offline mode (verify_online=False): no network at all ---
+                # Typosquatting: name within edit distance 1 of a real package.
+                squatted = self._find_typosquat(base_module)
+                if squatted:
+                    issues.append(Issue(
+                        severity="critical",
+                        category="hallucination",
+                        message=f"Import '{full_name}' is a typosquat of real package '{squatted}' - likely AI hallucination",
+                        suggestion=(
+                            f"Did you mean '{squatted}'? Never `pip install` '{base_module}' "
+                            f"without verifying it: attackers register lookalike names. "
+                            f"{self.SLOP_SQUATTING_HINT}"
+                        )
                     ))
                     continue
                 if not self._is_likely_real(base_module):
@@ -821,9 +848,30 @@ class HallucinationAnalyzer(BaseAnalyzer):
             modules: Set[str] = set()
             try:
                 directory = Path(file_path).resolve().parent
+                # Always collect the file's own directory (sibling modules).
                 self._add_dir_modules(modules, directory)
-                for root in self._project_roots(directory):
-                    self._add_dir_modules(modules, root)
+
+                # Walk up to the nearest project root, collecting intermediate
+                # dirs so a subpackage importing its parent package
+                # (``from ..templating import X`` in ``src/flask/sansio/app.py``
+                # resolves to ``flask.templating``). Only scan these ancestors if
+                # a project root is found within a few levels - otherwise the
+                # file is standalone and we must not glob parent system dirs.
+                chain: List[Path] = []
+                d = directory
+                found_root = False
+                for _ in range(8):
+                    parent = d.parent
+                    if parent == d:
+                        break
+                    d = parent
+                    chain.append(d)
+                    if self._is_project_root(d):
+                        found_root = True
+                        break
+                if found_root:
+                    for ancestor in chain:
+                        self._add_dir_modules(modules, ancestor)
             except OSError:
                 pass
             self._local_modules = modules
@@ -846,20 +894,23 @@ class HallucinationAnalyzer(BaseAnalyzer):
             # `skills/vulnerability/*.py`) marks it as a local package.
             if any(p.rglob("*.py")):
                 modules.add(p.name)
+        # src-layout: sources under <dir>/src/ are imported as top-level
+        # modules (``from task_app import X`` for src/task_app/).
+        src = directory / "src"
+        if src.is_dir():
+            for p in src.iterdir():
+                if p.is_dir():
+                    if any(p.rglob("*.py")):
+                        modules.add(p.name)
+                elif p.name.endswith(".py") and p.name != "__init__.py":
+                    modules.add(p.stem)
 
     @staticmethod
-    def _project_roots(directory: Path):
-        """Walk up from ``directory`` yielding project roots (dirs that look
-        like the top of a project: contain .git / pyproject.toml / setup.py /
-        requirements.txt / setup.cfg)."""
+    def _is_project_root(directory: Path) -> bool:
+        """True if ``directory`` looks like the top of a project (contains a
+        VCS dir or a packaging/config marker)."""
         markers = (".git", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt")
-        roots = []
-        for d in (directory, *directory.parents):
-            if any((d / m).exists() for m in markers):
-                roots.append(d)
-            if d.parent == d:
-                break
-        return roots
+        return any((directory / m).exists() for m in markers)
 
     def _get_installed_packages(self) -> Set[str]:
         """Get set of installed packages (cached), normalized to import-style names.

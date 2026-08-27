@@ -196,6 +196,37 @@ def test_cross_dir_local_module_project_root(tmp_path):
     assert not any("agent" in i.message for i in issues)
 
 
+def test_src_layout_local_module_not_flagged(tmp_path):
+    # src-layout：src/task_app/ 包应识别为本地模块，而非幻觉依赖
+    (tmp_path / "src" / "task_app").mkdir(parents=True)
+    (tmp_path / "src" / "task_app" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    code = "from task_app import create_app\n"
+    tree = ast.parse(code)
+    issues = HallucinationAnalyzer(verify_online=False).analyze(
+        tree, code, file_path=str(tmp_path / "make_celery.py")
+    )
+    assert not any("task_app" in i.message for i in issues)
+
+
+def test_relative_import_not_flagged():
+    # `from . import X` 是包内相对导入，绝不可能是外部幻觉依赖
+    issues = analyze("from . import SNIMissingWarning\n")
+    assert not any("SNIMissingWarning" in i.message for i in issues)
+
+
+def test_py2_stdlib_not_flagged():
+    # py2/py3 兼容 shim 里的 py2 标准库名不是幻觉
+    issues = analyze("import cStringIO\nimport BaseHTTPServer\nimport SimpleHTTPServer\n")
+    assert not any("not on PyPI" in i.message for i in issues)
+
+
+def test_openssl_import_name_not_flagged():
+    # import 名 OpenSSL ≠ PyPI 发行名 pyOpenSSL，不应误报
+    issues = analyze("import OpenSSL\n")
+    assert not any("not on PyPI" in i.message for i in issues)
+
+
 # --- 差异化深化：typosquatting / 拼音建议 / 国产生态 ---
 
 def test_typosquat_numpys():
@@ -295,10 +326,12 @@ def test_established_package_no_finding():
     assert not any("PyPI" in i.message for i in issues)
 
 
-def test_offline_falls_back_to_medium():
-    # 在线验证失败（None）→ 回退原离线 medium 提示
+def test_network_failure_skips_conservatively():
+    # 在线验证失败（verify 返回 None，网络抖动）→ 保守跳过，不产生误报。
+    # 真实依赖（werkzeug/chardet）不会因网络抖动被误判成"幻觉包"。
     issues = _analyze_online("import unknownmod\n", None)
-    assert any("not in standard/popular packages" in i.message and i.severity == "medium" for i in issues)
+    assert not any("not in standard/popular packages" in i.message for i in issues)
+    assert not any("not on PyPI" in i.message for i in issues)
 
 
 def test_verify_offline_flag_no_network():

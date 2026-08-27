@@ -73,3 +73,12 @@ make_bp.py
 make_logo.py
 logo.png
 商业计划书.docx
+商业计划书-升级版.docx
+项目计划书-创意组版.docx
+ai-sec-review-share.zip
+
+# 软著申请材料(含源码节选,本地交付)
+软著材料/
+
+# Sampler raw data (private corpus, not for public repo)
+sampler/data/

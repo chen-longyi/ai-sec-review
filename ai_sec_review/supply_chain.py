@@ -82,10 +82,14 @@ class PyPIVerifier:
     code.
     """
 
+    # Class-level so every instance shares lookups: the validator creates a
+    # fresh analyzer (and thus a fresh PyPIVerifier) per file, and without a
+    # shared cache the same package gets re-fetched hundreds of times.
+    _cache: Dict[str, tuple] = {}  # name -> (ts, Optional[PackageVerdict])
+
     def __init__(self, timeout: float = 3.0, cache_ttl: float = 3600.0):
         self.timeout = timeout
         self.cache_ttl = cache_ttl
-        self._cache: Dict[str, tuple] = {}  # name -> (ts, Optional[PackageVerdict])
 
     def verify(self, name: str) -> Optional[PackageVerdict]:
         """Return the verdict for ``name``, or None on any failure
@@ -109,11 +113,18 @@ class PyPIVerifier:
         return verdict
 
     def _fetch_pypi(self, name: str) -> Optional[PackageVerdict]:
-        try:
-            with httpx.Client(timeout=self.timeout, follow_redirects=True) as client:
-                resp = client.get(PYPI_JSON_URL.format(name=name))
-        except Exception:
-            return None
+        # PyPI 对匿名 JSON API 限流（连续快速请求会 429），批量校验时做
+        # 简单退避重试，避免把"限流"误判成"网络失败"（返回 None）。
+        for attempt in range(3):
+            try:
+                with httpx.Client(timeout=self.timeout, follow_redirects=True) as client:
+                    resp = client.get(PYPI_JSON_URL.format(name=name))
+            except Exception:
+                return None
+            if resp.status_code == 429:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            break
         if resp.status_code == 404:
             return PackageVerdict(exists=False)
         if resp.status_code != 200:
