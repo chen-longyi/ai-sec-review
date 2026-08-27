@@ -221,14 +221,16 @@ class HallucinationAnalyzer(BaseAnalyzer):
                     name = alias.asname or alias.name
                     imports[name] = alias.name
             elif isinstance(node, ast.ImportFrom):
-                # Relative imports (`from . import X`) resolve inside the current
-                # package and can never be an external/hallucinated dependency.
-                if node.level > 0:
-                    continue
                 module = node.module or ""
                 for alias in node.names:
                     name = alias.asname or alias.name
-                    imports[name] = f"{module}.{alias.name}" if module else alias.name
+                    if node.level > 0:
+                        # 相对导入是项目内模块:名字记录为本地符号(供
+                        # _check_undefined_calls 识别),但以 "." 前缀标记,
+                        # _check_imports 跳过,不做外部依赖验证。
+                        imports[name] = f".{module}.{alias.name}" if module else f".{alias.name}"
+                    else:
+                        imports[name] = f"{module}.{alias.name}" if module else alias.name
 
         return imports
 
@@ -237,6 +239,9 @@ class HallucinationAnalyzer(BaseAnalyzer):
         issues: List[Issue] = []
 
         for alias, full_name in imports.items():
+            # 相对导入(以 "." 开头)是项目内模块,不查外部依赖
+            if full_name.startswith("."):
+                continue
             base_module = full_name.split(".")[0]
 
             # Check if it's a known module
