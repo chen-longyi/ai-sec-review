@@ -10,6 +10,7 @@ import click
 from ai_sec_review import __version__
 from ai_sec_review.config import Config
 from ai_sec_review.reporters import (
+    BINARY_REPORTERS,
     FORMATS,
     render_console,
     render_html,
@@ -92,6 +93,15 @@ def main(
     if fmt == "console":
         if not quiet:
             render_console(result, cfg, verbose=verbose)
+    elif fmt in BINARY_REPORTERS:
+        # Binary formats (word/png) can only be written to a file.
+        if not output:
+            raise click.ClickException(
+                f"--format {fmt} requires --output/-o (binary report)"
+            )
+        Path(output).write_bytes(BINARY_REPORTERS[fmt](result, cfg))
+        if not quiet:
+            click.echo(f"Report written to {output}")
     else:
         report = _STRING_REPORTERS[fmt](result, cfg)
         if output:

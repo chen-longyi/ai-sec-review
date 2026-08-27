@@ -35,7 +35,7 @@ $ ai-sec-review ./your-project
 
 三层防御，从快到慢：
 
-1. **中文 AI 幻觉模式识别**（离线，毫秒级）—— 国产云 SDK 假方法 200+ 条（`import oss2` 是真的，假的是方法 `oss2.quick_upload()`，IDE 不校验方法存在性，真空白）；拼音模块降权为弱信号（给正确库名建议）
+1. **中文 AI 幻觉模式识别**（离线，毫秒级）—— 国产云 SDK 假方法 100+ 条（`import oss2` 是真的，假的是方法 `oss2.quick_upload()`，IDE 不校验方法存在性，真空白）；拼音模块降权为弱信号（给正确库名建议）
 2. **Typosquatting 距离引擎**（离线）—— 与真实包名编辑距离 ≤1 的 import（`numpys`/`requets`）
 3. **实时供应链验证 + 风险评分**（在线）—— PyPI 存在性、注册年龄、下载量、OSV 恶意库，多信号合成 **0-100 slopsquat 风险分**
 
@@ -90,6 +90,12 @@ ai-sec-review src/ --format sarif -o report.sarif
 # 生成 HTML 仪表盘（路演截图用）
 ai-sec-review src/ --format html -o report.html
 
+# 生成 Word 报告（汇报/存档用）
+ai-sec-review src/ --format word -o report.docx
+
+# 生成 PNG 摘要图（路演/PPT 截图用）
+ai-sec-review src/ --format png -o report.png
+
 # 显示所有级别的问题（不只 critical/high）
 ai-sec-review src/ --verbose
 
@@ -143,7 +149,7 @@ ai-sec-review src/ --quiet
 | 选项 | 说明 |
 |------|------|
 | `PATH` | 要扫描的文件或目录 |
-| `-f, --format` | 输出格式：`console` / `json` / `sarif` / `html` |
+| `-f, --format` | 输出格式：`console` / `json` / `sarif` / `html` / `word` / `png` |
 | `-o, --output` | 将报告写入文件 |
 | `--json` | `--format json` 的别名 |
 | `-v, --verbose` | 显示所有级别（不只 critical/high） |
@@ -233,7 +239,9 @@ ai_sec_review/
     ├── console.py        # rich 终端输出
     ├── json_reporter.py  # 结构化 JSON
     ├── sarif.py          # SARIF 2.1.0
-    └── html.py           # 自包含 HTML 仪表盘
+    ├── html.py           # 自包含 HTML 仪表盘
+    ├── word.py           # Word (.docx) 报告
+    └── png.py            # PNG 摘要图（路演截图用）
 demo/                  # 漏洞示例项目（演示用）
 tests/                 # pytest 测试套件
 ```
@@ -245,7 +253,7 @@ tests/                 # pytest 测试套件
 - [x] 核心静态分析引擎（幻觉 / 安全 / 内存安全）
 - [x] 中文 AI 幻觉检测（云 SDK 假方法 / 拼音弱信号）
 - [x] Slopsquatting 供应链防御（PyPI 存在性 + 注册年龄 + 下载量 + OSV 恶意库 + 0-100 风险评分）
-- [x] 四种输出格式（console / json / sarif / html）
+- [x] 六种输出格式（console / json / sarif / html / word / png）
 - [x] 完整 pytest 测试套件（133 用例）
 - [ ] 维护者 / 发布者信誉信号（PyPI JSON 不含 maintainers，需另查）
 - [ ] npm 生态实时验证（install 前查注册表 + 声誉）
